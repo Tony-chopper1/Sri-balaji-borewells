@@ -196,15 +196,6 @@ export type DocumentCategory =
   | 'Equipment' 
   | 'Other';
 
-export interface OcrResult {
-  billNumber?: string;
-  vendorName?: string;
-  date?: string;
-  amount?: number;
-  rawText?: string;
-  verified: boolean;
-}
-
 export interface DocumentRecord {
   id: string;
   title: string;
@@ -212,18 +203,12 @@ export interface DocumentRecord {
   originalDocDate: string;
   uploadDate: string;
   amount: number;
-  customerId?: string;
-  borewellId?: string;
-  borewellCode?: string;
-  customerName?: string;
-  isLinked: boolean;
   uploadedBy: string;
   fileUrl: string;
-  fileType: 'image' | 'pdf';
+  fileType: 'image';
   fileName: string;
   fileSize: number;
   remarks?: string;
-  ocr?: OcrResult;
 }
 
 export type ExpenseCategory = 
@@ -243,7 +228,6 @@ export interface ExpenseRecord {
   borewellId?: string;
   borewellCode?: string;
   description: string;
-  documentId?: string;
   createdBy: string;
   createdDate: string;
 }

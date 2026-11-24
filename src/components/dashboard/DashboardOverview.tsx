@@ -24,7 +24,7 @@ import { Bill, Customer, Borewell, Payment } from '../../types';
 import { formatINR } from '../../utils/depthCalculator';
 
 interface DashboardOverviewProps {
-  onNavigate: (module: 'CUSTOMERS' | 'BOREWELLS' | 'BILLS' | 'PAYMENTS' | 'DOCS' | 'SETTINGS' | 'REPORTS') => void;
+  onNavigate: (module: 'BILLS' | 'PAYMENTS' | 'DOCS' | 'SETTINGS' | 'REPORTS') => void;
   onOpenGenerator: () => void;
   onOpenPrint: (bill: Bill) => void;
   onSelectCustomer: (c: Customer) => void;

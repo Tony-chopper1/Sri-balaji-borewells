@@ -489,14 +489,6 @@ class RepositoryService {
     return getStoredItem<DocumentRecord[]>(STORAGE_KEYS.DOCUMENTS, INITIAL_DOCUMENTS);
   }
 
-  public getUnlinkedDocuments(): DocumentRecord[] {
-    return this.getDocuments().filter(d => !d.isLinked || !d.borewellId);
-  }
-
-  public getDocumentsByBorewellId(borewellId: string): DocumentRecord[] {
-    return this.getDocuments().filter(d => d.borewellId === borewellId);
-  }
-
   public saveDocument(doc: DocumentRecord, performedBy: string): DocumentRecord {
     const documents = this.getDocuments();
     const index = documents.findIndex(d => d.id === doc.id);
@@ -506,32 +498,14 @@ class RepositoryService {
       if (!doc.id) doc.id = `doc-${Date.now()}`;
       doc.uploadDate = doc.uploadDate || new Date().toISOString().replace('T', ' ').substring(0, 16);
       doc.uploadedBy = doc.uploadedBy || performedBy;
-      doc.isLinked = Boolean(doc.borewellId);
       documents.unshift(doc);
-      this.logActivity('Uploaded Document', 'Document', `Uploaded ${doc.title} (${doc.category})${!doc.isLinked ? ' [Unlinked]' : ''}`, performedBy);
+      this.logActivity('Uploaded Document', 'Document', `Archived ${doc.title} (${doc.category})`, performedBy);
     } else {
-      doc.isLinked = Boolean(doc.borewellId);
       documents[index] = doc;
       this.logActivity('Updated Document', 'Document', `Updated document ${doc.title}`, performedBy);
     }
 
     setStoredItem(STORAGE_KEYS.DOCUMENTS, documents);
-    return doc;
-  }
-
-  public linkDocumentToBorewell(docId: string, borewellId: string, customerId: string, customerName: string, borewellCode: string, performedBy: string): DocumentRecord {
-    const documents = this.getDocuments();
-    const doc = documents.find(d => d.id === docId);
-    if (!doc) throw new Error('Document not found');
-
-    doc.borewellId = borewellId;
-    doc.borewellCode = borewellCode;
-    doc.customerId = customerId;
-    doc.customerName = customerName;
-    doc.isLinked = true;
-
-    setStoredItem(STORAGE_KEYS.DOCUMENTS, documents);
-    this.logActivity('Linked Document', 'Document', `Linked document ${doc.title} to ${borewellCode} (${customerName})`, performedBy);
     return doc;
   }
 

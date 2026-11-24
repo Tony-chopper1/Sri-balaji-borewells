@@ -2,8 +2,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { 
   LayoutDashboard, 
-  Users, 
-  Disc, 
   FileText, 
   CreditCard, 
   UploadCloud, 
@@ -32,8 +30,6 @@ import {
 import { Logo } from './components/common/Logo';
 import { GlobalSearchBar } from './components/search/GlobalSearchBar';
 import { DashboardOverview } from './components/dashboard/DashboardOverview';
-import { CustomerList } from './components/customers/CustomerList';
-import { BorewellList } from './components/borewells/BorewellList';
 import { BillsList } from './components/billing/BillsList';
 import { BillGeneratorModal } from './components/billing/BillGeneratorModal';
 import { PrintModal } from './components/print/PrintModal';
@@ -55,8 +51,6 @@ import { APP_ERROR_EVENT } from './services/appErrors';
 
 type ActiveModule = 
   | 'DASHBOARD' 
-  | 'CUSTOMERS' 
-  | 'BOREWELLS' 
   | 'BILLS' 
   | 'PAYMENTS' 
   | 'DOCS' 
@@ -143,8 +137,6 @@ const AppContent: React.FC = () => {
 
   const navItems = [
     { id: 'DASHBOARD', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'CUSTOMERS', label: 'Customers', icon: Users },
-    { id: 'BOREWELLS', label: 'Borewells', icon: Disc },
     { id: 'BILLS', label: 'Bills & Slabs', icon: FileText },
     { id: 'PAYMENTS', label: 'Payments', icon: CreditCard },
     { id: 'DOCS', label: 'Document Vault', icon: UploadCloud },
@@ -334,33 +326,19 @@ const AppContent: React.FC = () => {
             />
           )}
 
-          {activeModule === 'CUSTOMERS' && (
-            <CustomerList
-              onSelectBorewell={(b) => setSelectedBorewell(b)}
-              onSelectBill={handleOpenPrint}
-              onCreateBorewellForCustomer={(c) => {
-                setPreselectedCustomerForBw(c);
-                setIsAddBorewellModalOpen(true);
-              }}
-              onGenerateBillForBorewell={(b) => handleOpenGenerator(b, 'CUSTOMER')}
-            />
-          )}
-
-          {activeModule === 'BOREWELLS' && (
-            <BorewellList
-              onSelectBill={handleOpenPrint}
-              onGenerateBill={handleOpenGenerator}
-              onOpenPrint={handleOpenPrint}
-              onAddPayment={() => setActiveModule('PAYMENTS')}
-              onUploadDocument={() => setActiveModule('DOCS')}
-            />
-          )}
-
           {activeModule === 'BILLS' && (
             <BillsList
               onOpenPrint={handleOpenPrint}
               onOpenGenerator={(type) => handleOpenGenerator(undefined, type)}
               onSelectBill={handleOpenPrint}
+              onSelectBorewell={setSelectedBorewell}
+              onCreateBorewellForCustomer={(customer) => {
+                setPreselectedCustomerForBw(customer);
+                setIsAddBorewellModalOpen(true);
+              }}
+              onGenerateBillForBorewell={(borewell) => handleOpenGenerator(borewell, 'CUSTOMER')}
+              onGenerateBorewellBill={handleOpenGenerator}
+              onAddPayment={() => setActiveModule('PAYMENTS')}
             />
           )}
 
@@ -453,10 +431,6 @@ const AppContent: React.FC = () => {
           onAddPayment={() => {
             setSelectedBorewell(null);
             setActiveModule('PAYMENTS');
-          }}
-          onUploadDocument={() => {
-            setSelectedBorewell(null);
-            setActiveModule('DOCS');
           }}
         />
       )}

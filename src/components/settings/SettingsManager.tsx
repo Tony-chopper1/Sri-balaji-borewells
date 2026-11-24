@@ -450,11 +450,10 @@ export const SettingsManager: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {[
                     { feat: 'Add Customers & Drilling Records', owner: true, manager: true, employee: true },
-                    { feat: 'Upload External Bills & Field Photos', owner: true, manager: true, employee: true },
+                    { feat: 'Archive JPEG & PNG Document Images', owner: true, manager: true, employee: true },
                     { feat: 'Generate Customer Invoices', owner: true, manager: true, employee: false },
                     { feat: 'Generate Owner Drilling Statements', owner: true, manager: true, employee: false },
                     { feat: 'Record Payments & Issue Receipts', owner: true, manager: true, employee: false },
-                    { feat: 'Link Unlinked Documents', owner: true, manager: true, employee: false },
                     { feat: 'Modify Default Drilling Rates', owner: true, manager: false, employee: false },
                     { feat: 'Edit Company Settings & Profile', owner: true, manager: false, employee: false },
                     { feat: 'Delete Records & Reversals', owner: true, manager: false, employee: false },

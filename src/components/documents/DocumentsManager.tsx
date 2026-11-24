@@ -1,20 +1,91 @@
-// Sri Balaji Borewells - External Documents & Unlinked Documents Hub with OCR Verification
+// Sri Balaji Borewells - Document Image History
 import React, { useState } from 'react';
-import { UploadCloud, FileText, Image, Check, AlertCircle, Link2, Search, Filter, Trash2, Eye, ScanLine, Plus } from 'lucide-react';
-import { DocumentRecord, DocumentCategory, Customer, Borewell } from '../../types';
+import { UploadCloud, FileText, Image, Check, Search, Trash2, Eye, X, Download } from 'lucide-react';
+import { DocumentRecord, DocumentCategory } from '../../types';
 import { repository } from '../../services/repository';
 import { formatINR } from '../../utils/depthCalculator';
 import { useAuth } from '../../context/AuthContext';
 
+const MAX_IMAGE_BYTES = 900 * 1024;
+const MAX_SOURCE_IMAGE_BYTES = 20 * 1024 * 1024;
+
+const readBlobAsDataUrl = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string'
+      ? resolve(reader.result)
+      : reject(new Error('Could not read the selected image.'));
+    reader.onerror = () => reject(new Error('Could not read the selected image.'));
+    reader.readAsDataURL(blob);
+  });
+
+const canvasToBlob = (canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> =>
+  new Promise((resolve, reject) => {
+    canvas.toBlob(
+      blob => blob ? resolve(blob) : reject(new Error('Could not process the selected image.')),
+      type,
+      quality
+    );
+  });
+
+const prepareArchiveImage = async (file: File, sourceType: 'image/jpeg' | 'image/png') => {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+  const shouldCompress = file.size > MAX_IMAGE_BYTES || scale < 1;
+  if (!shouldCompress) {
+    bitmap.close();
+    const extension = sourceType === 'image/png' ? '.png' : '.jpg';
+    const fileName = `${file.name.replace(/\.[^.]+$/, '')}${extension}`;
+    const storedFile = file.type === sourceType && fileName === file.name
+      ? file
+      : new File([file], fileName, { type: sourceType });
+    return {
+      file: storedFile,
+      dataUrl: (await readBlobAsDataUrl(file)).replace(/^data:[^;]+;/, `data:${sourceType};`),
+    };
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) {
+    bitmap.close();
+    throw new Error('Image processing is unavailable in this browser.');
+  }
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+
+  let outputType = sourceType;
+  let outputBlob = await canvasToBlob(canvas, outputType, outputType === 'image/jpeg' ? 0.82 : undefined);
+  if (outputBlob.size > MAX_IMAGE_BYTES && outputType === 'image/png') {
+    outputType = 'image/jpeg';
+  }
+  if (outputType === 'image/jpeg' && outputBlob.size > MAX_IMAGE_BYTES) {
+    for (const quality of [0.82, 0.72, 0.62, 0.52]) {
+      outputBlob = await canvasToBlob(canvas, outputType, quality);
+      if (outputBlob.size <= MAX_IMAGE_BYTES) break;
+    }
+  }
+  if (outputBlob.size > MAX_IMAGE_BYTES) {
+    throw new Error('This image is too large to store. Please choose a smaller image.');
+  }
+
+  const extension = outputType === 'image/png' ? '.png' : '.jpg';
+  const fileName = `${file.name.replace(/\.[^.]+$/, '')}${extension}`;
+  const storedFile = new File([outputBlob], fileName, { type: outputType });
+  return {
+    file: storedFile,
+    dataUrl: await readBlobAsDataUrl(outputBlob),
+  };
+};
+
 export const DocumentsManager: React.FC = () => {
   const { canDelete, currentUser } = useAuth();
   const [documents, setDocuments] = useState<DocumentRecord[]>(() => repository.getDocuments());
-  const [activeTab, setActiveTab] = useState<'ALL' | 'UNLINKED' | 'MATERIALS' | 'FUEL' | 'REPAIRS' | 'UPLOAD'>('ALL');
+  const [viewingDocument, setViewingDocument] = useState<DocumentRecord | null>(null);
+  const [activeTab, setActiveTab] = useState<'ALL' | 'MATERIALS' | 'FUEL' | 'REPAIRS' | 'UPLOAD'>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
-
-  // Link Modal State
-  const [docToLink, setDocToLink] = useState<DocumentRecord | null>(null);
-  const [targetBorewellId, setTargetBorewellId] = useState<string>('');
 
   // Upload Form State
   const [uploadTitle, setUploadTitle] = useState('');
@@ -22,18 +93,14 @@ export const DocumentsManager: React.FC = () => {
   const [uploadAmount, setUploadAmount] = useState<number>(0);
   const [uploadDate, setUploadDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [uploadRemarks, setUploadRemarks] = useState('');
-  const [selectedBorewellId, setSelectedBorewellId] = useState<string>('unlinked');
-  const [ocrActive, setOcrActive] = useState(false);
-  const [ocrVerified, setOcrVerified] = useState(false);
-
-  const borewells = repository.getBorewells();
-  const customers = repository.getCustomers();
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [imageDataUrl, setImageDataUrl] = useState('');
+  const [imageError, setImageError] = useState('');
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
 
   const refreshDocs = () => {
     setDocuments([...repository.getDocuments()]);
   };
-
-  const unlinkedCount = documents.filter(d => !d.isLinked || !d.borewellId).length;
 
   const filteredDocs = documents.filter(d => {
     const q = searchTerm.toLowerCase().trim();
@@ -41,37 +108,14 @@ export const DocumentsManager: React.FC = () => {
       !q ||
       d.title.toLowerCase().includes(q) ||
       (d.remarks && d.remarks.toLowerCase().includes(q)) ||
-      (d.borewellCode && d.borewellCode.toLowerCase().includes(q)) ||
-      (d.customerName && d.customerName.toLowerCase().includes(q));
+      d.fileName.toLowerCase().includes(q);
 
-    if (activeTab === 'UNLINKED') return matchesSearch && (!d.isLinked || !d.borewellId);
     if (activeTab === 'MATERIALS') return matchesSearch && d.category === 'Materials';
     if (activeTab === 'FUEL') return matchesSearch && d.category === 'Fuel';
     if (activeTab === 'REPAIRS') return matchesSearch && d.category === 'Repairs';
 
     return matchesSearch;
   });
-
-  const handleLinkDocument = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!docToLink || !targetBorewellId) return;
-
-    const bw = borewells.find(b => b.id === targetBorewellId);
-    if (!bw) return;
-
-    repository.linkDocumentToBorewell(
-      docToLink.id,
-      bw.id,
-      bw.customerId,
-      bw.customerName,
-      bw.borewellCode,
-      currentUser.name
-    );
-
-    setDocToLink(null);
-    setTargetBorewellId('');
-    refreshDocs();
-  };
 
   const handleDelete = (doc: DocumentRecord) => {
     if (!canDelete) {
@@ -91,19 +135,10 @@ export const DocumentsManager: React.FC = () => {
       alert('Please enter document title');
       return;
     }
-
-    const isLinked = selectedBorewellId !== 'unlinked';
-    const targetBw = isLinked ? borewells.find(b => b.id === selectedBorewellId) : null;
-
-    const sampleImages: Record<DocumentCategory, string> = {
-      Materials: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=800&q=80',
-      Fuel: 'https://images.unsplash.com/photo-1545454675-3531b543be5d?auto=format&fit=crop&w=800&q=80',
-      Transport: 'https://images.unsplash.com/photo-1519003722824-194d4455a60c?auto=format&fit=crop&w=800&q=80',
-      Repairs: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80',
-      Welding: 'https://images.unsplash.com/photo-1504917599217-d4dc5ebe6122?auto=format&fit=crop&w=800&q=80',
-      Equipment: 'https://images.unsplash.com/photo-1581092335397-9583fe92d232?auto=format&fit=crop&w=800&q=80',
-      Other: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80',
-    };
+    if (!selectedImage || !imageDataUrl) {
+      setImageError('Choose a JPEG or PNG image to save this archive record.');
+      return;
+    }
 
     const newDoc: DocumentRecord = {
       id: `doc-${Date.now()}`,
@@ -112,37 +147,65 @@ export const DocumentsManager: React.FC = () => {
       originalDocDate: uploadDate,
       uploadDate: new Date().toISOString().replace('T', ' ').substring(0, 16),
       amount: Number(uploadAmount) || 0,
-      customerId: targetBw?.customerId,
-      customerName: targetBw?.customerName,
-      borewellId: targetBw?.id,
-      borewellCode: targetBw?.borewellCode,
-      isLinked,
       uploadedBy: currentUser.name,
-      fileUrl: sampleImages[uploadCategory],
+      fileUrl: imageDataUrl,
       fileType: 'image',
-      fileName: `${uploadCategory.toLowerCase()}_receipt_${Date.now()}.jpg`,
-      fileSize: 320000,
+      fileName: selectedImage.name,
+      fileSize: selectedImage.size,
       remarks: uploadRemarks.trim(),
-      ocr: ocrActive ? {
-        billNumber: `BILL-${Math.floor(1000 + Math.random() * 9000)}`,
-        vendorName: 'Sri Renuka Enterprise Chitradurga',
-        date: uploadDate,
-        amount: Number(uploadAmount) || 0,
-        verified: ocrVerified,
-      } : undefined,
     };
 
     repository.saveDocument(newDoc, currentUser.name);
+    if (!repository.getDocuments().some(document => document.id === newDoc.id)) {
+      setImageError('The image could not be saved. Browser storage may be full; try a smaller image.');
+      return;
+    }
 
     // Reset Form
     setUploadTitle('');
     setUploadAmount(0);
     setUploadRemarks('');
-    setSelectedBorewellId('unlinked');
-    setOcrActive(false);
-    setOcrVerified(false);
+    setSelectedImage(null);
+    setImageDataUrl('');
+    setImageError('');
     setActiveTab('ALL');
     refreshDocs();
+  };
+
+  const handleImageChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    setSelectedImage(null);
+    setImageDataUrl('');
+    setImageError('');
+    setIsProcessingImage(false);
+    if (!file) return;
+
+    const hasImageType = file.type === 'image/jpeg' || file.type === 'image/png';
+    const hasImageExtension = /\.(jpe?g|png)$/i.test(file.name);
+    if (!hasImageType && !hasImageExtension) {
+      setImageError('Only JPEG and PNG images are supported.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > MAX_SOURCE_IMAGE_BYTES) {
+      setImageError('Images must be 20 MB or smaller.');
+      event.target.value = '';
+      return;
+    }
+
+    const mimeType: 'image/jpeg' | 'image/png' = file.type === 'image/png' || (!hasImageType && /\.png$/i.test(file.name))
+      ? 'image/png'
+      : 'image/jpeg';
+    setIsProcessingImage(true);
+    try {
+      const preparedImage = await prepareArchiveImage(file, mimeType);
+      setSelectedImage(preparedImage.file);
+      setImageDataUrl(preparedImage.dataUrl);
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : 'Could not process the selected image.');
+    } finally {
+      setIsProcessingImage(false);
+    }
   };
 
   return (
@@ -150,9 +213,9 @@ export const DocumentsManager: React.FC = () => {
       {/* Top Banner */}
       <div className="bg-white rounded-2xl p-4 md:p-5 border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">External Document Vault</h1>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Document History</h1>
           <p className="text-xs text-slate-500">
-            Field receipts, diesel bills, casing pipe delivery vouchers, and photos
+            Store JPEG and PNG document images for reference. These records do not change bills, payments, or expenses.
           </p>
         </div>
 
@@ -164,7 +227,7 @@ export const DocumentsManager: React.FC = () => {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search title, category, borewell..."
+              placeholder="Search title, category, image..."
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -180,17 +243,16 @@ export const DocumentsManager: React.FC = () => {
 
       {/* Tabs Bar */}
       <div className="flex border-b border-slate-200 bg-white rounded-t-2xl px-4 gap-2 overflow-x-auto text-xs font-bold">
-        {[
+        {([
           { id: 'ALL', label: `All Documents (${documents.length})` },
-          { id: 'UNLINKED', label: `Unlinked Documents (${unlinkedCount})`, alert: unlinkedCount > 0 },
           { id: 'MATERIALS', label: 'Casing & Materials' },
           { id: 'FUEL', label: 'Fuel / Diesel' },
           { id: 'REPAIRS', label: 'Repairs & Maintenance' },
           { id: 'UPLOAD', label: '+ Upload New File' },
-        ].map(tab => (
+        ] as const).map(tab => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
+            onClick={() => setActiveTab(tab.id)}
             className={`py-3.5 px-3 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
               activeTab === tab.id
                 ? 'border-[#191f2d] text-slate-900'
@@ -198,9 +260,6 @@ export const DocumentsManager: React.FC = () => {
             }`}
           >
             {tab.label}
-            {tab.alert && (
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-            )}
           </button>
         ))}
       </div>
@@ -208,9 +267,9 @@ export const DocumentsManager: React.FC = () => {
       {/* Upload Screen if Tab === 'UPLOAD' */}
       {activeTab === 'UPLOAD' && (
         <div className="bg-white rounded-b-2xl p-5 md:p-6 border border-slate-200 border-t-0 shadow-sm animate-in fade-in">
-          <h2 className="text-base font-bold text-slate-900 mb-1">Upload Scanned Bill or Field Photograph</h2>
+          <h2 className="text-base font-bold text-slate-900 mb-1">Add an Image to Document History</h2>
           <p className="text-xs text-slate-500 mb-4">
-            Upload receipts from mobile camera or storage. If borewell is not known yet, save as "Unlinked" for later attachment.
+            Upload a JPEG or PNG image for archival reference only. Saving it does not affect bills, payments, or expenses.
           </p>
 
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(250px,0.8fr)] gap-5">
@@ -227,6 +286,34 @@ export const DocumentsManager: React.FC = () => {
                 placeholder="e.g. Casing Pipes Delivery Slip, Highway Care Fuel Slip"
                 className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 font-medium focus:ring-2 focus:ring-blue-500"
               />
+            </div>
+
+            <div>
+              <label htmlFor="document-image" className="block font-bold text-slate-700 uppercase mb-1">
+                Image (JPEG or PNG) <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="document-image"
+                type="file"
+                accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                required={!selectedImage}
+                onChange={handleImageChange}
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-xs text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-slate-200 file:px-3 file:py-1.5 file:font-semibold"
+              />
+              {selectedImage && (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Selected: {selectedImage.name} ({Math.ceil(selectedImage.size / 1024)} KB)
+                </p>
+              )}
+              {isProcessingImage && <p className="mt-1 text-[11px] text-slate-500">Preparing image for storage…</p>}
+              {imageError && <p role="alert" className="mt-1 text-[11px] font-semibold text-red-600">{imageError}</p>}
+              {imageDataUrl && (
+                <img
+                  src={imageDataUrl}
+                  alt="Selected document preview"
+                  className="mt-2 max-h-56 rounded-lg border border-slate-200 object-contain"
+                />
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -269,25 +356,6 @@ export const DocumentsManager: React.FC = () => {
               </div>
             </div>
 
-            {/* Target Borewell Selection (or Unlinked) */}
-            <div>
-              <label className="block font-bold text-slate-700 uppercase mb-1">
-                Link to Borewell Project
-              </label>
-              <select
-                value={selectedBorewellId}
-                onChange={(e) => setSelectedBorewellId(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-xs font-semibold text-slate-900"
-              >
-                <option value="unlinked">⚠️ Keep Unlinked (Will be organized in Unlinked Hub)</option>
-                {borewells.map(b => (
-                  <option key={b.id} value={b.id}>
-                    {b.borewellCode} – {b.customerName} ({b.location})
-                  </option>
-                ))}
-              </select>
-            </div>
-
             {/* Remarks */}
             <div>
               <label className="block font-bold text-slate-700 uppercase mb-1">Remarks</label>
@@ -300,43 +368,6 @@ export const DocumentsManager: React.FC = () => {
               />
             </div>
 
-            {/* Simulated OCR Scanner Feature */}
-            <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-blue-900 flex items-center gap-1.5">
-                  <ScanLine className="w-4 h-4 text-blue-600" />
-                  Smart OCR Receipt Data Reader
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOcrActive(true);
-                    if (!uploadAmount) setUploadAmount(4850);
-                    if (!uploadTitle) setUploadTitle('Sri Renuka Hardwares Tax Invoice');
-                  }}
-                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded font-bold text-[11px]"
-                >
-                  Scan Document Text
-                </button>
-              </div>
-
-              {ocrActive && (
-                <div className="bg-white p-2.5 rounded-lg border border-blue-200 text-xs text-slate-700 space-y-1.5 animate-in fade-in">
-                  <p className="font-semibold text-slate-900">Extracted OCR Text Preview:</p>
-                  <p className="font-mono text-[11px] text-slate-600">Vendor: Sri Renuka Hardwares | Date: {uploadDate} | Total: ₹{uploadAmount || 4850}</p>
-                  <label className="flex items-center gap-2 pt-1 font-semibold text-blue-900 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={ocrVerified}
-                      onChange={(e) => setOcrVerified(e.target.checked)}
-                      className="rounded text-blue-600"
-                    />
-                    I manually verify that the extracted figures match the original paper slip.
-                  </label>
-                </div>
-              )}
-            </div>
-
             <div className="pt-3 flex items-center justify-end gap-3">
               <button
                 type="button"
@@ -347,7 +378,8 @@ export const DocumentsManager: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-[#191f2d] hover:bg-slate-800 text-white font-bold rounded-xl shadow flex items-center gap-1.5"
+                disabled={!selectedImage || !imageDataUrl || isProcessingImage}
+                className="px-5 py-2.5 bg-[#191f2d] hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 text-white font-bold rounded-xl shadow flex items-center gap-1.5"
               >
                 <Check className="w-4 h-4" /> Save Document to Vault
               </button>
@@ -357,15 +389,15 @@ export const DocumentsManager: React.FC = () => {
           <aside className="space-y-4">
             <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">Latest Field Document</h3>
-                {documents[0] && (
-                  <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${documents[0].isLinked ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
-                    {documents[0].isLinked ? 'Linked' : 'Unlinked'}
-                  </span>
-                )}
+                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">Latest Archived Image</h3>
               </div>
               {documents[0] ? (
-                <>
+                <button
+                  type="button"
+                  onClick={() => setViewingDocument(documents[0])}
+                  className="block w-full text-left hover:bg-slate-50"
+                  aria-label={`View ${documents[0].title}`}
+                >
                   <img src={documents[0].fileUrl} alt={documents[0].title} className="h-40 w-full bg-slate-100 object-cover" />
                   <div className="p-3.5">
                     <div className="truncate text-xs font-bold text-slate-900">{documents[0].title}</div>
@@ -373,13 +405,8 @@ export const DocumentsManager: React.FC = () => {
                       <span className="truncate">{documents[0].category} · {documents[0].originalDocDate}</span>
                       <span className="shrink-0 font-semibold text-slate-700">{formatINR(documents[0].amount)}</span>
                     </div>
-                    {documents[0].ocr && (
-                      <div className="mt-3 rounded-lg bg-blue-50 p-2.5 text-[10px] text-blue-900">
-                        OCR {documents[0].ocr.verified ? 'verified' : 'captured'} · {documents[0].ocr.vendorName}
-                      </div>
-                    )}
                   </div>
-                </>
+                </button>
               ) : (
                 <div className="flex min-h-40 flex-col items-center justify-center p-5 text-center">
                   <Image className="mb-2 h-8 w-8 text-slate-300" />
@@ -397,13 +424,18 @@ export const DocumentsManager: React.FC = () => {
               {documents.length ? (
                 <div className="space-y-2">
                   {documents.slice(0, 3).map(document => (
-                    <div key={document.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 p-2.5">
+                    <button
+                      key={document.id}
+                      type="button"
+                      onClick={() => setViewingDocument(document)}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg bg-slate-50 p-2.5 text-left hover:bg-slate-100"
+                    >
                       <div className="min-w-0">
                         <div className="truncate text-[11px] font-semibold text-slate-800">{document.title}</div>
                         <div className="mt-0.5 text-[10px] text-slate-500">{document.category} · {document.originalDocDate}</div>
                       </div>
                       <span className="shrink-0 text-[11px] font-bold text-slate-700">{formatINR(document.amount)}</span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               ) : (
@@ -428,27 +460,20 @@ export const DocumentsManager: React.FC = () => {
               {filteredDocs.map(doc => (
                 <div
                   key={doc.id}
-                  className={`rounded-2xl border p-4 shadow-sm hover:shadow-md transition-all flex flex-col justify-between ${
-                    !doc.isLinked
-                      ? 'border-red-300 bg-red-50/20'
-                      : 'border-slate-200 bg-white'
-                  }`}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:border-slate-400 hover:shadow-md"
                 >
-                  <div>
+                  <button
+                    type="button"
+                    onClick={() => setViewingDocument(doc)}
+                    aria-label={`View image and details for ${doc.title}`}
+                    className="block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
                     {/* Header */}
                     <div className="flex items-start justify-between gap-2 mb-2">
                       <span className="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase bg-slate-100 text-slate-800">
                         {doc.category}
                       </span>
-                      {!doc.isLinked ? (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase bg-red-100 text-red-700 animate-pulse">
-                          ⚠️ Unlinked
-                        </span>
-                      ) : (
-                        <span className="font-mono text-xs font-bold text-blue-900">
-                          {doc.borewellCode}
-                        </span>
-                      )}
+                      <span className="max-w-[65%] truncate text-[10px] text-slate-500">{doc.fileName}</span>
                     </div>
 
                     {/* Preview Image */}
@@ -461,6 +486,9 @@ export const DocumentsManager: React.FC = () => {
                       <div className="absolute bottom-2 right-2 px-2 py-0.5 bg-black/70 backdrop-blur-sm text-white font-mono font-bold text-xs rounded">
                         {formatINR(doc.amount)}
                       </div>
+                      <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded bg-black/70 px-2 py-1 text-[10px] font-bold text-white">
+                        <Eye className="h-3 w-3" /> View details
+                      </div>
                     </div>
 
                     <h3 className="text-sm font-bold text-slate-900 leading-tight mb-1">
@@ -469,36 +497,13 @@ export const DocumentsManager: React.FC = () => {
 
                     <div className="text-[11px] text-slate-500 space-y-0.5">
                       <p>📅 Doc Date: {doc.originalDocDate}</p>
-                      {doc.customerName && <p>👤 Customer: {doc.customerName}</p>}
+                      <p>Uploaded by: {doc.uploadedBy}</p>
                       {doc.remarks && <p className="italic">"{doc.remarks}"</p>}
                     </div>
-
-                    {doc.ocr && (
-                      <div className="mt-2 p-1.5 bg-blue-50 rounded border border-blue-200 text-[10px] text-blue-900">
-                        <span className="font-bold">OCR Verified: </span>
-                        {doc.ocr.vendorName} ({doc.ocr.billNumber})
-                      </div>
-                    )}
-                  </div>
+                  </button>
 
                   {/* Actions */}
-                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                    {!doc.isLinked ? (
-                      <button
-                        onClick={() => {
-                          setDocToLink(doc);
-                          setTargetBorewellId(borewells[0]?.id || '');
-                        }}
-                        className="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-bold rounded-lg flex items-center gap-1 shadow cursor-pointer text-xs"
-                      >
-                        <Link2 className="w-3.5 h-3.5" /> Link to Borewell
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-emerald-700 font-bold flex items-center gap-1">
-                        <Check className="w-3.5 h-3.5" /> Attached to {doc.borewellCode}
-                      </span>
-                    )}
-
+                  <div className="mt-4 flex items-center justify-end border-t border-slate-100 pt-3 text-xs">
                     {canDelete && (
                       <button
                         onClick={() => handleDelete(doc)}
@@ -513,55 +518,86 @@ export const DocumentsManager: React.FC = () => {
               ))}
             </div>
           )}
-        </div>
-      )}
 
-      {/* Link to Borewell Modal */}
-      {docToLink && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6">
-            <h3 className="text-base font-bold text-slate-900 mb-1">
-              Link Unlinked Document
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Attach "{docToLink.title}" ({formatINR(docToLink.amount)}) to the relevant borewell project.
-            </p>
+          {viewingDocument && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+              onClick={() => setViewingDocument(null)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="document-history-detail-title"
+                className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+                onClick={event => event.stopPropagation()}
+              >
+                <div className="flex items-start justify-between gap-4 border-b border-slate-200 p-4">
+                  <div className="min-w-0">
+                    <h2 id="document-history-detail-title" className="truncate text-base font-bold text-slate-900">
+                      {viewingDocument.title}
+                    </h2>
+                    <p className="mt-1 text-xs text-slate-500">{viewingDocument.category} · {viewingDocument.fileName}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setViewingDocument(null)}
+                    aria-label="Close document details"
+                    className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
 
-            <form onSubmit={handleLinkDocument} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 uppercase mb-1">
-                  Select Target Borewell Project
-                </label>
-                <select
-                  value={targetBorewellId}
-                  onChange={(e) => setTargetBorewellId(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 font-semibold text-slate-900"
-                >
-                  {borewells.map(b => (
-                    <option key={b.id} value={b.id}>
-                      {b.borewellCode} – {b.customerName} ({b.location})
-                    </option>
-                  ))}
-                </select>
+                <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1.5fr)_minmax(220px,0.8fr)]">
+                  <div className="flex min-h-64 items-center justify-center rounded-xl bg-slate-100 p-2">
+                    <img
+                      src={viewingDocument.fileUrl}
+                      alt={viewingDocument.title}
+                      className="max-h-[65vh] max-w-full object-contain"
+                    />
+                  </div>
+                  <dl className="space-y-3 text-xs">
+                    <div>
+                      <dt className="font-bold uppercase text-slate-500">Document date</dt>
+                      <dd className="mt-0.5 text-slate-900">{viewingDocument.originalDocDate}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-bold uppercase text-slate-500">Saved on</dt>
+                      <dd className="mt-0.5 text-slate-900">{viewingDocument.uploadDate}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-bold uppercase text-slate-500">Uploaded by</dt>
+                      <dd className="mt-0.5 text-slate-900">{viewingDocument.uploadedBy}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-bold uppercase text-slate-500">Amount on record</dt>
+                      <dd className="mt-0.5 text-slate-900">{formatINR(viewingDocument.amount)}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-bold uppercase text-slate-500">Image size</dt>
+                      <dd className="mt-0.5 text-slate-900">{Math.ceil(viewingDocument.fileSize / 1024)} KB</dd>
+                    </div>
+                    {viewingDocument.remarks && (
+                      <div>
+                        <dt className="font-bold uppercase text-slate-500">Remarks</dt>
+                        <dd className="mt-0.5 whitespace-pre-wrap text-slate-900">{viewingDocument.remarks}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t border-slate-200 p-4">
+                  <a
+                    href={viewingDocument.fileUrl}
+                    download={viewingDocument.fileName}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#191f2d] px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                  >
+                    <Download className="h-4 w-4" /> Download Image
+                  </a>
+                </div>
               </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setDocToLink(null)}
-                  className="px-4 py-2 text-slate-600 hover:text-slate-900 font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl shadow flex items-center gap-1.5"
-                >
-                  <Link2 className="w-4 h-4" /> Confirm &amp; Link
-                </button>
-              </div>
-            </form>
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>

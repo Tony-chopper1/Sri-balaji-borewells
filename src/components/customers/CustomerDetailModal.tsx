@@ -1,7 +1,7 @@
 // Sri Balaji Borewells - Customer Detail Modal (Connected Borewells, Bills, Payments, Documents)
 import React, { useState } from 'react';
-import { X, User, Phone, MapPin, Disc, FileText, CreditCard, UploadCloud, Plus, Calendar } from 'lucide-react';
-import { Customer, Borewell, Bill, Payment, DocumentRecord } from '../../types';
+import { X, User, Phone, MapPin, Disc, FileText, CreditCard, Plus, Calendar } from 'lucide-react';
+import { Customer, Borewell, Bill, Payment } from '../../types';
 import { repository } from '../../services/repository';
 import { formatINR } from '../../utils/depthCalculator';
 
@@ -24,15 +24,13 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
   onCreateBorewellForCustomer,
   onGenerateBillForBorewell,
 }) => {
-  const [activeTab, setActiveTab] = useState<'BOREWELLS' | 'BILLS' | 'PAYMENTS' | 'DOCUMENTS'>('BOREWELLS');
+  const [activeTab, setActiveTab] = useState<'BOREWELLS' | 'BILLS' | 'PAYMENTS'>('BOREWELLS');
 
   if (!isOpen) return null;
 
   const borewells = repository.getBorewellsByCustomerId(customer.id);
   const bills = repository.getBills().filter(b => b.customerId === customer.id);
   const payments = repository.getPayments().filter(p => p.customerId === customer.id);
-  const documents = repository.getDocuments().filter(d => d.customerId === customer.id);
-
   const totalBilled = bills.filter(b => b.billType === 'CUSTOMER').reduce((sum, b) => sum + b.grandTotal, 0);
   const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
   const pendingBalance = Math.max(0, totalBilled - totalPaid);
@@ -99,7 +97,6 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
             { id: 'BOREWELLS', label: `Borewells (${borewells.length})`, icon: Disc },
             { id: 'BILLS', label: `Bills & Statements (${bills.length})`, icon: FileText },
             { id: 'PAYMENTS', label: `Payment History (${payments.length})`, icon: CreditCard },
-            { id: 'DOCUMENTS', label: `Documents (${documents.length})`, icon: UploadCloud },
           ].map(tab => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -267,36 +264,6 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
             </div>
           )}
 
-          {/* Documents Tab */}
-          {activeTab === 'DOCUMENTS' && (
-            <div className="space-y-3">
-              {documents.length === 0 ? (
-                <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-300 text-xs">
-                  No external bills or photos uploaded for this customer.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {documents.map(d => (
-                    <div key={d.id} className="p-3 border border-slate-200 rounded-xl bg-white flex items-start gap-3">
-                      <img
-                        src={d.fileUrl}
-                        alt={d.title}
-                        className="w-16 h-16 rounded-lg object-cover bg-slate-100 shrink-0 border"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-xs text-slate-800 truncate">{d.title}</div>
-                        <span className="text-[10px] px-1.5 py-0.5 bg-slate-100 rounded text-slate-600 uppercase font-semibold">
-                          {d.category}
-                        </span>
-                        <div className="text-xs font-mono font-bold text-slate-900 mt-1">{formatINR(d.amount)}</div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">{d.originalDocDate}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
     </div>

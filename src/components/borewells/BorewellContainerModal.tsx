@@ -1,7 +1,7 @@
 // Sri Balaji Borewells - Dedicated Borewell Container Modal
 import React, { useState } from 'react';
-import { X, Disc, FileText, CreditCard, UploadCloud, DollarSign, Printer, Plus, Settings, Layers, Calendar, MapPin } from 'lucide-react';
-import { Borewell, Bill, Payment, DocumentRecord, ExpenseRecord } from '../../types';
+import { X, Disc, FileText, CreditCard, DollarSign, Printer, Plus, Settings, Layers, Calendar, MapPin } from 'lucide-react';
+import { Borewell, Bill, Payment, ExpenseRecord } from '../../types';
 import { repository } from '../../services/repository';
 import { formatINR } from '../../utils/depthCalculator';
 import { useAuth } from '../../context/AuthContext';
@@ -14,7 +14,6 @@ interface BorewellContainerModalProps {
   onGenerateBill: (borewell: Borewell, type: 'CUSTOMER' | 'OWNER') => void;
   onOpenPrint: (bill: Bill) => void;
   onAddPayment: (borewell: Borewell) => void;
-  onUploadDocument: (borewell: Borewell) => void;
 }
 
 export const BorewellContainerModal: React.FC<BorewellContainerModalProps> = ({
@@ -25,16 +24,14 @@ export const BorewellContainerModal: React.FC<BorewellContainerModalProps> = ({
   onGenerateBill,
   onOpenPrint,
   onAddPayment,
-  onUploadDocument,
 }) => {
   const { canEditRates } = useAuth();
-  const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'BILLS' | 'PAYMENTS' | 'DOCS' | 'EXPENSES' | 'RATES'>('OVERVIEW');
+  const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'BILLS' | 'PAYMENTS' | 'EXPENSES' | 'RATES'>('OVERVIEW');
 
   if (!isOpen) return null;
 
   const bills = repository.getBillsByBorewellId(borewell.id);
   const payments = repository.getPaymentsByBorewellId(borewell.id);
-  const documents = repository.getDocumentsByBorewellId(borewell.id);
   const expenses = repository.getExpenses().filter(e => e.borewellId === borewell.id);
 
   const customerBill = bills.find(b => b.billType === 'CUSTOMER');
@@ -114,7 +111,6 @@ export const BorewellContainerModal: React.FC<BorewellContainerModalProps> = ({
             { id: 'OVERVIEW', label: 'Borewell Overview', icon: Disc },
             { id: 'BILLS', label: `Bills (${bills.length})`, icon: FileText },
             { id: 'PAYMENTS', label: `Payments (${payments.length})`, icon: CreditCard },
-            { id: 'DOCS', label: `Documents (${documents.length})`, icon: UploadCloud },
             { id: 'EXPENSES', label: `Expenses (${expenses.length})`, icon: DollarSign },
             { id: 'RATES', label: 'Rate Snapshot', icon: Layers },
           ].map(tab => {
@@ -304,47 +300,6 @@ export const BorewellContainerModal: React.FC<BorewellContainerModalProps> = ({
                       <div className="text-right">
                         <span className="font-mono font-bold text-base text-emerald-600">+{formatINR(p.amount)}</span>
                         <div className="text-[10px] text-slate-400">By: {p.recordedBy}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Documents Tab */}
-          {activeTab === 'DOCS' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700 uppercase">Borewell Linked Documents &amp; Photos</span>
-                <button
-                  onClick={() => onUploadDocument(borewell)}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg shadow flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Upload Document
-                </button>
-              </div>
-
-              {documents.length === 0 ? (
-                <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-300">
-                  No documents linked to this borewell.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {documents.map(d => (
-                    <div key={d.id} className="p-3 border border-slate-200 rounded-xl bg-white flex items-start gap-3">
-                      <img
-                        src={d.fileUrl}
-                        alt={d.title}
-                        className="w-16 h-16 rounded-lg object-cover bg-slate-100 shrink-0 border"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="font-bold text-slate-800 truncate">{d.title}</div>
-                        <span className="text-[10px] px-1.5 py-0.5 bg-slate-100 rounded text-slate-600 uppercase font-semibold">
-                          {d.category}
-                        </span>
-                        <div className="font-mono font-bold text-slate-900 mt-1">{formatINR(d.amount)}</div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">{d.originalDocDate} • {d.remarks}</div>
                       </div>
                     </div>
                   ))}

@@ -1,26 +1,39 @@
 // Sri Balaji Borewells - Bills Management List (Customer Bills and Owner Bills)
 import React, { useState } from 'react';
-import { FileText, Printer, Search, Plus, Filter, Trash2, Eye, Download, User, Disc, Pencil, Check, X } from 'lucide-react';
-import { Bill, BillType } from '../../types';
+import { FileText, Printer, Search, Plus, Trash2, Pencil, Check, X, Users, Disc } from 'lucide-react';
+import { Bill, BillType, Borewell, Customer } from '../../types';
 import { repository } from '../../services/repository';
 import { formatINR } from '../../utils/depthCalculator';
 import { useAuth } from '../../context/AuthContext';
+import { CustomerList } from '../customers/CustomerList';
+import { BorewellList } from '../borewells/BorewellList';
 
 interface BillsListProps {
   onOpenPrint: (bill: Bill) => void;
   onOpenGenerator: (type?: BillType) => void;
   onSelectBill: (bill: Bill) => void;
+  onSelectBorewell: (borewell: Borewell) => void;
+  onCreateBorewellForCustomer: (customer: Customer) => void;
+  onGenerateBillForBorewell: (borewell: Borewell) => void;
+  onGenerateBorewellBill: (borewell: Borewell, type: 'CUSTOMER' | 'OWNER') => void;
+  onAddPayment: (borewell: Borewell) => void;
 }
 
 export const BillsList: React.FC<BillsListProps> = ({
   onOpenPrint,
   onOpenGenerator,
   onSelectBill,
+  onSelectBorewell,
+  onCreateBorewellForCustomer,
+  onGenerateBillForBorewell,
+  onGenerateBorewellBill,
+  onAddPayment,
 }) => {
   const { canDelete, currentUser } = useAuth();
+  const [activeSection, setActiveSection] = useState<'BILLS' | 'CUSTOMERS' | 'BOREWELLS'>('BILLS');
   const [bills, setBills] = useState<Bill[]>(() => repository.getBills());
   const [searchTerm, setSearchTerm] = useState('');
-  const [billTypeFilter, setBillTypeFilter] = useState<'ALL' | 'CUSTOMER' | 'OWNER' | 'REBORE'>('ALL');
+  const [billTypeFilter, setBillTypeFilter] = useState<'ALL' | 'CUSTOMER' | 'OWNER'>('CUSTOMER');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Paid' | 'Partial' | 'Unpaid'>('ALL');
   const [editingPaidBillId, setEditingPaidBillId] = useState<string | null>(null);
   const [paidDraft, setPaidDraft] = useState<number>(0);
@@ -88,12 +101,90 @@ export const BillsList: React.FC<BillsListProps> = ({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+        {([
+          { id: 'BILLS', label: 'Bills & Slabs', icon: FileText },
+          { id: 'CUSTOMERS', label: 'Customers', icon: Users },
+          { id: 'BOREWELLS', label: 'Borewells', icon: Disc },
+        ] as const).map(section => {
+          const Icon = section.icon;
+          const isActive = activeSection === section.id;
+          return (
+            <button
+              key={section.id}
+              type="button"
+              onClick={() => setActiveSection(section.id)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors ${
+                isActive
+                  ? 'bg-[#191f2d] text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {section.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeSection === 'CUSTOMERS' && (
+        <CustomerList
+          onSelectBorewell={onSelectBorewell}
+          onSelectBill={onSelectBill}
+          onCreateBorewellForCustomer={onCreateBorewellForCustomer}
+          onGenerateBillForBorewell={onGenerateBillForBorewell}
+        />
+      )}
+
+      {activeSection === 'BOREWELLS' && (
+        <BorewellList
+          onSelectBill={onSelectBill}
+          onGenerateBill={onGenerateBorewellBill}
+          onOpenPrint={onOpenPrint}
+          onAddPayment={onAddPayment}
+        />
+      )}
+
+      {activeSection === 'BILLS' && <>
+      <div role="tablist" aria-label="Bill sections" className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+        {([
+          { id: 'CUSTOMER', label: 'Customer Bills' },
+          { id: 'OWNER', label: 'Owner Bills' },
+          { id: 'ALL', label: 'All Bills' },
+        ] as const).map(section => {
+          const isActive = billTypeFilter === section.id;
+          return (
+            <button
+              key={section.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setBillTypeFilter(section.id)}
+              className={`rounded-xl px-4 py-2.5 text-xs font-bold transition-colors ${
+                isActive
+                  ? 'bg-[#191f2d] text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+              }`}
+            >
+              {section.label}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Top Controls Card */}
       <div className="bg-white rounded-2xl p-4 md:p-5 border border-slate-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Billing &amp; Statements</h1>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+            {billTypeFilter === 'CUSTOMER' ? 'Customer Bills' : billTypeFilter === 'OWNER' ? 'Owner Bills' : 'All Bills'}
+          </h1>
           <p className="text-xs text-slate-500">
-            Separate Customer Invoices and Internal Owner Drilling Statements
+            {billTypeFilter === 'OWNER'
+              ? 'Internal owner drilling statements'
+              : billTypeFilter === 'CUSTOMER'
+                ? 'Customer invoices and payment statements'
+                : 'Customer invoices and owner drilling statements'}
           </p>
         </div>
 
@@ -109,17 +200,6 @@ export const BillsList: React.FC<BillsListProps> = ({
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-
-          {/* Type Filter */}
-          <select
-            value={billTypeFilter}
-            onChange={(e) => setBillTypeFilter(e.target.value as any)}
-            className="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700"
-          >
-            <option value="ALL">All Bill Types</option>
-            <option value="CUSTOMER">Customer Bills Only</option>
-            <option value="OWNER">Owner Statements Only</option>
-          </select>
 
           {/* Status Filter */}
           <select
@@ -320,6 +400,7 @@ export const BillsList: React.FC<BillsListProps> = ({
           </table>
         </div>
       </div>
+      </>}
     </div>
   );
 };

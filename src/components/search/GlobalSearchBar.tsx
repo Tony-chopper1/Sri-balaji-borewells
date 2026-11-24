@@ -101,10 +101,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
       d.title.toLowerCase().includes(cleanQ) ||
       d.category.toLowerCase().includes(cleanQ) ||
       (d.remarks && d.remarks.toLowerCase().includes(cleanQ)) ||
-      (d.borewellCode && d.borewellCode.toLowerCase().includes(cleanQ)) ||
-      (d.customerName && d.customerName.toLowerCase().includes(cleanQ)) ||
-      (d.ocr?.vendorName && d.ocr.vendorName.toLowerCase().includes(cleanQ)) ||
-      (d.ocr?.billNumber && d.ocr.billNumber.toLowerCase().includes(cleanQ))
+      d.fileName.toLowerCase().includes(cleanQ)
     );
   });
 
@@ -354,14 +351,9 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">
                             {doc.category}
                           </span>
-                          {!doc.isLinked && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-bold animate-pulse">
-                              Unlinked
-                            </span>
-                          )}
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5">
-                          Amount: <span className="font-semibold text-slate-700">{formatINR(doc.amount)}</span> • {doc.isLinked ? `Linked to ${doc.borewellCode} (${doc.customerName})` : 'Awaiting Borewell link'}
+                          {doc.fileName} • Archived {doc.uploadDate}
                         </div>
                       </div>
                     </div>

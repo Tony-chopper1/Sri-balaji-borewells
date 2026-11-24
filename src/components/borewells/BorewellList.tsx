@@ -12,7 +12,6 @@ interface BorewellListProps {
   onGenerateBill: (b: Borewell, type: 'CUSTOMER' | 'OWNER') => void;
   onOpenPrint: (bill: Bill) => void;
   onAddPayment: (b: Borewell) => void;
-  onUploadDocument: (b: Borewell) => void;
 }
 
 export const BorewellList: React.FC<BorewellListProps> = ({
@@ -20,7 +19,6 @@ export const BorewellList: React.FC<BorewellListProps> = ({
   onGenerateBill,
   onOpenPrint,
   onAddPayment,
-  onUploadDocument,
 }) => {
   const { canDelete, currentUser } = useAuth();
   const [borewells, setBorewells] = useState<Borewell[]>(() => repository.getBorewells());
@@ -290,10 +288,6 @@ export const BorewellList: React.FC<BorewellListProps> = ({
           onAddPayment={(b) => {
             setActiveBorewell(null);
             onAddPayment(b);
-          }}
-          onUploadDocument={(b) => {
-            setActiveBorewell(null);
-            onUploadDocument(b);
           }}
         />
       )}

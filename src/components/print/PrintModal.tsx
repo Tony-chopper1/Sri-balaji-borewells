@@ -91,6 +91,49 @@ export const PrintModal: React.FC<PrintModalProps> = ({
         useCORS: true,
         logging: false,
         backgroundColor: '#ffffff',
+        onclone: (clonedDocument, clonedElement) => {
+          const colorCanvas = clonedDocument.createElement('canvas');
+          const context = colorCanvas.getContext('2d');
+          const unsupportedColor = /\b(?:oklch|oklab|lch|lab|color)\(/i;
+          const colorProperties = [
+            'color',
+            'background-color',
+            'border-top-color',
+            'border-right-color',
+            'border-bottom-color',
+            'border-left-color',
+            'outline-color',
+            'text-decoration-color',
+            'text-emphasis-color',
+            'column-rule-color',
+            'caret-color',
+            'fill',
+            'stroke',
+            'stop-color',
+            'flood-color',
+            'lighting-color',
+          ];
+          const elements = [clonedElement, ...clonedElement.querySelectorAll<HTMLElement>('*')];
+
+          elements.forEach(clonedNode => {
+            const computedStyle = clonedDocument.defaultView?.getComputedStyle(clonedNode);
+            if (!computedStyle) return;
+
+            colorProperties.forEach(property => {
+              const value = computedStyle.getPropertyValue(property);
+              if (!unsupportedColor.test(value)) return;
+
+              if (context) {
+                context.fillStyle = '#000000';
+                context.fillStyle = value;
+                clonedNode.style.setProperty(property, context.fillStyle, 'important');
+              }
+            });
+
+            clonedNode.style.setProperty('box-shadow', 'none', 'important');
+            clonedNode.style.setProperty('text-shadow', 'none', 'important');
+          });
+        },
       });
 
       const imgData = canvas.toDataURL('image/png');
@@ -393,7 +436,6 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   Total Depth: <span className="font-bold text-slate-900">{bill.totalDepth} Feet</span>
                 </p>
                 <p className="text-slate-600">Rock: {bill.rockType} | Rig: {bill.machineDetails}</p>
-                <p className="text-slate-700 font-semibold mt-1">Driller: {bill.drillerName}</p>
               </div>
             </div>
 
@@ -560,17 +602,12 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               </p>
             )}
 
-            {/* Signatures Section (3 Signatures: Party, Driller, Manager/Owner) */}
-            <div className={`pt-3 border-t border-slate-300 grid grid-cols-3 gap-2 text-center text-slate-800 ${is4x6 ? 'text-[8px]' : 'text-xs'} mt-auto`}>
+            {/* Signatures Section */}
+            <div className={`pt-3 border-t border-slate-300 grid grid-cols-2 gap-2 text-center text-slate-800 ${is4x6 ? 'text-[8px]' : 'text-xs'} mt-auto`}>
               <div>
                 <div className="h-7 border-b border-dashed border-slate-400 mb-1" />
                 <p className="font-bold">Party / Customer Signature</p>
                 <p className="text-[8px] text-slate-500">({bill.customerName})</p>
-              </div>
-              <div>
-                <div className="h-7 border-b border-dashed border-slate-400 mb-1" />
-                <p className="font-bold">Driller Incharge Signature</p>
-                <p className="text-[8px] text-slate-500">({bill.drillerName})</p>
               </div>
               <div>
                 <div className="h-7 border-b border-dashed border-slate-400 mb-1" />

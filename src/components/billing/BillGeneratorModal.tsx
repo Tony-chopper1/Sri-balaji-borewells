@@ -31,6 +31,8 @@ export const BillGeneratorModal: React.FC<BillGeneratorModalProps> = ({
   const [customerNameInput, setCustomerNameInput] = useState<string>('');
   const [customerPhoneInput, setCustomerPhoneInput] = useState<string>('');
   const [customerAddressInput, setCustomerAddressInput] = useState<string>('');
+  const [rockTypeInput, setRockTypeInput] = useState<string>(initialBorewell?.rockType || '');
+  const [managerNameInput, setManagerNameInput] = useState<string>(currentUser.name);
 
   // Borewell details & rate config
   const selectedBorewell = borewells.find(b => b.id === selectedBorewellId) || initialBorewell || borewells[0];
@@ -76,6 +78,7 @@ export const BillGeneratorModal: React.FC<BillGeneratorModalProps> = ({
       setCustomerNameInput(selectedCustomer?.name || selectedBorewell.customerName || '');
       setCustomerPhoneInput(selectedCustomer?.phone || '');
       setCustomerAddressInput(selectedCustomer ? `${selectedCustomer.village}, ${selectedCustomer.taluk || selectedCustomer.city}` : selectedBorewell.location || '');
+      setRockTypeInput(selectedBorewell.rockType || '');
       if (selectedBorewell.rateConfig) {
         setRateConfig(selectedBorewell.rateConfig);
         setCasingRate(selectedBorewell.rateConfig.defaultCasingRate);
@@ -159,7 +162,7 @@ export const BillGeneratorModal: React.FC<BillGeneratorModalProps> = ({
       customerPhone: customerPhoneInput.trim() || selectedCustomer.phone,
       customerAddress: customerAddressInput.trim() || `${selectedCustomer.village}, ${selectedCustomer.taluk || selectedCustomer.city}`,
       drillingLocation: selectedBorewell.location,
-      rockType: selectedBorewell.rockType,
+      rockType: rockTypeInput.trim() || selectedBorewell.rockType,
       drillerName: selectedBorewell.drillerName,
       machineDetails: selectedBorewell.machineDetails,
       billDate,
@@ -172,7 +175,7 @@ export const BillGeneratorModal: React.FC<BillGeneratorModalProps> = ({
       version: 1,
       notes: billType !== 'OWNER' ? notes : undefined,
       internalRemarks: billType === 'OWNER' ? internalRemarks : undefined,
-      managerName: currentUser.name,
+      managerName: managerNameInput.trim() || currentUser.name,
       createdBy: currentUser.name,
       createdDate: new Date().toISOString().split('T')[0],
       revisions: [],
@@ -297,6 +300,19 @@ export const BillGeneratorModal: React.FC<BillGeneratorModalProps> = ({
                     className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
+                <div>
+                  <label htmlFor="bill-rock-type" className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    Rock / Strata Type
+                  </label>
+                  <input
+                    id="bill-rock-type"
+                    type="text"
+                    value={rockTypeInput}
+                    onChange={(e) => setRockTypeInput(e.target.value)}
+                    placeholder="Enter rock type"
+                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
               </div>
               <div className="mt-1 text-[11px] text-slate-500">
                 Borewell: <span className="font-semibold text-slate-700">{selectedBorewell.borewellCode}</span> • {selectedBorewell.location}
@@ -326,6 +342,19 @@ export const BillGeneratorModal: React.FC<BillGeneratorModalProps> = ({
                   onChange={(e) => setTotalDepth(Math.max(0, Number(e.target.value)))}
                   className="w-full bg-blue-50/50 border border-blue-400 rounded-lg px-3 py-2 text-sm font-bold text-blue-950 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. 805"
+                />
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="bill-manager-name" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-700">
+                  MANAGER NAME
+                </label>
+                <input
+                  id="bill-manager-name"
+                  type="text"
+                  value={managerNameInput}
+                  onChange={(e) => setManagerNameInput(e.target.value)}
+                  placeholder="Manager name"
+                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
