@@ -1,8 +1,8 @@
 // Sri Balaji Borewells - Global Search Bar Component
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, X, User, Disc, FileText, UploadCloud, CreditCard, ChevronRight, Filter } from 'lucide-react';
+import { Search, X, User, Disc, FileText, UploadCloud, CreditCard, ChevronRight, Filter, DollarSign, Fuel } from 'lucide-react';
 import { repository } from '../../services/repository';
-import { Customer, Borewell, Bill, DocumentRecord, Payment } from '../../types';
+import { Customer, Borewell, Bill, DocumentRecord, Payment, ExpenseRecord, PetrolBunkRecord } from '../../types';
 import { formatINR } from '../../utils/depthCalculator';
 
 interface GlobalSearchProps {
@@ -11,6 +11,8 @@ interface GlobalSearchProps {
   onSelectBill: (bill: Bill) => void;
   onSelectDocument: (doc: DocumentRecord) => void;
   onSelectPayment: (payment: Payment) => void;
+  onSelectExpense: (expense: ExpenseRecord) => void;
+  onSelectPetrolBunk: (bunk: PetrolBunkRecord) => void;
 }
 
 export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
@@ -19,10 +21,12 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
   onSelectBill,
   onSelectDocument,
   onSelectPayment,
+  onSelectExpense,
+  onSelectPetrolBunk,
 }) => {
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<'ALL' | 'CUSTOMERS' | 'BOREWELLS' | 'BILLS' | 'DOCS' | 'PAYMENTS'>('ALL');
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'CUSTOMERS' | 'BOREWELLS' | 'BILLS' | 'DOCS' | 'PAYMENTS' | 'EXPENSES' | 'PETROL_BUNKS'>('ALL');
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem('borewell_recent_searches') || '["Chandrappa", "9886887971", "Musandal", "805"]');
@@ -39,8 +43,15 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
         setIsOpen(false);
       }
     };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const addRecentSearch = (term: string) => {
@@ -52,9 +63,51 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
 
   const cleanQ = query.trim().toLowerCase();
   const numericQ = cleanQ.replace(/[^0-9]/g, '');
+  const allCustomers = repository.getCustomers();
+  const allBorewells = repository.getBorewells();
+  const allBills = repository.getBills();
+  const allPayments = repository.getPayments();
+  const allDocuments = repository.getDocuments();
+  const allExpenses = repository.getExpenses();
+  const allPetrolBunks = repository.getPetrolBunks();
+
+  const normalizeLocation = (text: string) =>
+    text.toLowerCase().replace(/[,\-_/]/g, ' ').replace(/\s+/g, ' ').trim();
+
+  const locationMatches = (location: string | undefined, searchableText?: string) =>
+    Boolean(cleanQ && (
+      (location && (
+        location.toLowerCase().includes(cleanQ) ||
+        normalizeLocation(location).includes(normalizeLocation(cleanQ))
+      )) ||
+      (searchableText && searchableText.toLowerCase().includes(cleanQ))
+    ));
+
+  const findBorewell = (borewellId?: string, borewellCode?: string) =>
+    allBorewells.find(b => (borewellId && b.id === borewellId) || (borewellCode && b.borewellCode.toLowerCase() === borewellCode.toLowerCase()));
+
+  const findBill = (billId?: string, billNumber?: string) =>
+    allBills.find(b => (billId && b.id === billId) || (billNumber && b.billNumber.toLowerCase() === billNumber.toLowerCase()));
+
+  const recordLocationText = (borewellId?: string, borewellCode?: string, billId?: string, billNumber?: string, customerId?: string) => {
+    const borewell = findBorewell(borewellId, borewellCode);
+    const bill = findBill(billId, billNumber);
+    const customer = allCustomers.find(c => c.id === customerId);
+    return [
+      borewell?.location,
+      borewell?.remarks,
+      bill?.drillingLocation,
+      bill?.customerAddress,
+      customer?.village,
+      customer?.city,
+      customer?.taluk,
+      customer?.district,
+      customer?.fullAddress,
+    ].filter((value): value is string => Boolean(value)).join(' ');
+  };
 
   // Perform multi-entity search across historical database
-  const customers = repository.getCustomers().filter(c => {
+  const customers = allCustomers.filter(c => {
     if (!cleanQ) return false;
     const phoneClean = c.phone.replace(/[^0-9]/g, '');
     const altPhoneClean = (c.altPhone || '').replace(/[^0-9]/g, '');
@@ -70,7 +123,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
     );
   });
 
-  const borewells = repository.getBorewells().filter(b => {
+  const borewells = allBorewells.filter(b => {
     if (!cleanQ) return false;
     return (
       b.borewellCode.toLowerCase().includes(cleanQ) ||
@@ -84,7 +137,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
     );
   });
 
-  const bills = repository.getBills().filter(b => {
+  const bills = allBills.filter(b => {
     if (!cleanQ) return false;
     return (
       b.billNumber.toLowerCase().includes(cleanQ) ||
@@ -95,9 +148,15 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
     );
   });
 
-  const documents = repository.getDocuments().filter(d => {
+  const documents = allDocuments.filter(d => {
     if (!cleanQ) return false;
-    return (
+    const borewellMatches = allBorewells.find(b =>
+      d.title.toLowerCase().includes(b.borewellCode.toLowerCase()) ||
+      d.fileName.toLowerCase().includes(b.borewellCode.toLowerCase()) ||
+      (d.remarks && d.remarks.toLowerCase().includes(b.borewellCode.toLowerCase()))
+    );
+    const linkedLocation = borewellMatches?.location;
+    return locationMatches(linkedLocation) || (
       d.title.toLowerCase().includes(cleanQ) ||
       d.category.toLowerCase().includes(cleanQ) ||
       (d.remarks && d.remarks.toLowerCase().includes(cleanQ)) ||
@@ -105,9 +164,10 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
     );
   });
 
-  const payments = repository.getPayments().filter(p => {
+  const payments = allPayments.filter(p => {
     if (!cleanQ) return false;
-    return (
+    const linkedLocation = recordLocationText(p.borewellId, p.borewellCode, p.billId, p.billNumber, p.customerId);
+    return locationMatches(linkedLocation) || (
       p.receiptNumber.toLowerCase().includes(cleanQ) ||
       p.customerName.toLowerCase().includes(cleanQ) ||
       p.borewellCode.toLowerCase().includes(cleanQ) ||
@@ -117,7 +177,22 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
     );
   });
 
-  const totalResults = customers.length + borewells.length + bills.length + documents.length + payments.length;
+  const expenses = allExpenses.filter(e => {
+    if (!cleanQ) return false;
+    const linkedLocation = recordLocationText(e.borewellId, e.borewellCode);
+    return locationMatches(linkedLocation) || (
+      e.description.toLowerCase().includes(cleanQ) ||
+      e.category.toLowerCase().includes(cleanQ) ||
+      (e.borewellCode && e.borewellCode.toLowerCase().includes(cleanQ))
+    );
+  });
+
+  const petrolBunks = allPetrolBunks.filter(b => {
+    if (!cleanQ) return false;
+    return b.name.toLowerCase().includes(cleanQ) || b.address.toLowerCase().includes(cleanQ);
+  });
+
+  const totalResults = customers.length + borewells.length + bills.length + documents.length + payments.length + expenses.length + petrolBunks.length;
 
   return (
     <div ref={searchRef} className="relative w-full max-w-2xl">
@@ -136,7 +211,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
               addRecentSearch(query);
             }
           }}
-          placeholder="Search by customer, phone, borewell ID..."
+          placeholder="Search by location, customer, phone, borewell ID..."
           className="w-full pl-10 pr-10 py-2 bg-slate-50 hover:bg-white text-slate-800 placeholder-slate-400 text-sm rounded-full border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-300 focus:border-slate-300 transition-all"
         />
         {query && (
@@ -160,7 +235,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
             <span className="text-slate-400 flex items-center gap-1 pl-1 pr-2 font-medium">
               <Filter className="w-3.5 h-3.5" /> Filter:
             </span>
-            {(['ALL', 'CUSTOMERS', 'BOREWELLS', 'BILLS', 'DOCS', 'PAYMENTS'] as const).map(tab => (
+            {(['ALL', 'CUSTOMERS', 'BOREWELLS', 'BILLS', 'DOCS', 'PAYMENTS', 'EXPENSES', 'PETROL_BUNKS'] as const).map(tab => (
               <button
                 key={tab}
                 onClick={() => setActiveFilter(tab)}
@@ -203,7 +278,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
               <div className="py-8 text-center text-slate-500">
                 <Search className="w-8 h-8 mx-auto text-slate-300 mb-2" />
                 <p className="text-sm font-medium">No results found for "{query}"</p>
-                <p className="text-xs text-slate-400 mt-1">Try searching by partial name, village, 10-digit phone, or depth (e.g. 805)</p>
+                <p className="text-xs text-slate-400 mt-1">Try searching by location, partial name, village, 10-digit phone, or depth (e.g. 805)</p>
               </div>
             )}
 
@@ -315,7 +390,7 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
                           <span className="text-xs text-slate-500">for {bill.customerName}</span>
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5">
-                          Depth: {bill.totalDepth} ft • Grand Total: <span className="font-semibold text-slate-800">{formatINR(bill.grandTotal)}</span> • Balance: <span className="font-semibold text-amber-600">{formatINR(bill.pendingBalance)}</span>
+                          📍 {bill.drillingLocation} • Depth: {bill.totalDepth} ft • Grand Total: <span className="font-semibold text-slate-800">{formatINR(bill.grandTotal)}</span> • Balance: <span className="font-semibold text-amber-600">{formatINR(bill.pendingBalance)}</span>
                         </div>
                       </div>
                     </div>
@@ -390,11 +465,80 @@ export const GlobalSearchBar: React.FC<GlobalSearchProps> = ({
                           <span className="text-xs text-slate-500">({pay.paymentMethod})</span>
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5">
-                          Customer: {pay.customerName} • Borewell: {pay.borewellCode} • Date: {pay.paymentDate}
+                          📍 {recordLocationText(pay.borewellId, pay.borewellCode, pay.billId, pay.billNumber, pay.customerId)} • Customer: {pay.customerName} • Borewell: {pay.borewellCode} • Date: {pay.paymentDate}
                         </div>
                       </div>
                     </div>
                     <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition-colors" />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Expenses */}
+            {(activeFilter === 'ALL' || activeFilter === 'EXPENSES') && expenses.length > 0 && (
+              <div className="py-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-orange-700 mb-1 px-2">
+                  Expenses ({expenses.length})
+                </div>
+                {expenses.map(expense => (
+                  <div
+                    key={expense.id}
+                    onClick={() => {
+                      addRecentSearch(expense.description);
+                      onSelectExpense(expense);
+                      setIsOpen(false);
+                    }}
+                    className="p-2.5 rounded-lg hover:bg-orange-50 cursor-pointer flex items-center justify-between group transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-orange-100 text-orange-700 flex items-center justify-center font-bold text-xs shrink-0">
+                        <DollarSign className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                          {expense.description}
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 font-bold">
+                            {expense.category}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          📍 {recordLocationText(expense.borewellId, expense.borewellCode)} • {formatINR(expense.amount)} • {expense.expenseDate}
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-orange-600 transition-colors" />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Petrol Bunks */}
+            {(activeFilter === 'ALL' || activeFilter === 'PETROL_BUNKS') && petrolBunks.length > 0 && (
+              <div className="py-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-amber-700 mb-1 px-2">
+                  Petrol Bunks ({petrolBunks.length})
+                </div>
+                {petrolBunks.map(bunk => (
+                  <div
+                    key={bunk.id}
+                    onClick={() => {
+                      addRecentSearch(bunk.name);
+                      onSelectPetrolBunk(bunk);
+                      setIsOpen(false);
+                    }}
+                    className="p-2.5 rounded-lg hover:bg-amber-50 cursor-pointer flex items-center justify-between group transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs shrink-0">
+                        <Fuel className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-semibold text-slate-800">{bunk.name}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">📍 {bunk.address}</div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-600 transition-colors" />
                   </div>
                 ))}
               </div>

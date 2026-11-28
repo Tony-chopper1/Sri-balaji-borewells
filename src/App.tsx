@@ -277,6 +277,8 @@ const AppContent: React.FC = () => {
               onSelectBill={(bill) => handleOpenPrint(bill)}
               onSelectDocument={() => setActiveModule('DOCS')}
               onSelectPayment={() => setActiveModule('PAYMENTS')}
+              onSelectExpense={() => setActiveModule('EXPENSES')}
+              onSelectPetrolBunk={() => setActiveModule('PETROL_BUNKS')}
             />
           </div>
 

@@ -1,7 +1,7 @@
 // Sri Balaji Borewells - Bills Management List (Customer Bills and Owner Bills)
 import React, { useState } from 'react';
-import { FileText, Printer, Search, Plus, Trash2, Pencil, Check, X, Users, Disc } from 'lucide-react';
-import { Bill, BillType, Borewell, Customer } from '../../types';
+import { FileText, Printer, Search, Plus, Trash2, Pencil, Check, X, Users, Disc, CircleDollarSign, History } from 'lucide-react';
+import { Bill, BillType, Borewell, Customer, Payment, PaymentMethod } from '../../types';
 import { repository } from '../../services/repository';
 import { formatINR } from '../../utils/depthCalculator';
 import { useAuth } from '../../context/AuthContext';
@@ -29,14 +29,19 @@ export const BillsList: React.FC<BillsListProps> = ({
   onGenerateBorewellBill,
   onAddPayment,
 }) => {
-  const { canDelete, currentUser } = useAuth();
+  const { canDelete, canRecordPayments, currentUser } = useAuth();
   const [activeSection, setActiveSection] = useState<'BILLS' | 'CUSTOMERS' | 'BOREWELLS'>('BILLS');
   const [bills, setBills] = useState<Bill[]>(() => repository.getBills());
   const [searchTerm, setSearchTerm] = useState('');
   const [billTypeFilter, setBillTypeFilter] = useState<'ALL' | 'CUSTOMER' | 'OWNER'>('CUSTOMER');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'Paid' | 'Partial' | 'Unpaid'>('ALL');
-  const [editingPaidBillId, setEditingPaidBillId] = useState<string | null>(null);
-  const [paidDraft, setPaidDraft] = useState<number>(0);
+  const [historyBill, setHistoryBill] = useState<Bill | null>(null);
+  const [paymentBill, setPaymentBill] = useState<Bill | null>(null);
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [paymentRemarks, setPaymentRemarks] = useState('');
   const [editingManagerBillId, setEditingManagerBillId] = useState<string | null>(null);
   const [managerDraft, setManagerDraft] = useState<string>('');
 
@@ -44,13 +49,54 @@ export const BillsList: React.FC<BillsListProps> = ({
     setBills([...repository.getBills()]);
   };
 
-  const handleSavePaidEdit = (bill: Bill) => {
-    const updated = repository.updateBillPaymentAmount(bill.id, paidDraft, currentUser.name);
-    if (updated) {
-      refreshBills();
-      setEditingPaidBillId(null);
-      setPaidDraft(0);
+  const openPaymentModal = (bill: Bill) => {
+    setPaymentBill(bill);
+    setPaymentAmount('');
+    setPaymentDate(new Date().toISOString().split('T')[0]);
+    setPaymentMethod('Cash');
+    setPaymentReference('');
+    setPaymentRemarks('');
+  };
+
+  const closePaymentModal = () => {
+    setPaymentBill(null);
+  };
+
+  const handleRecordPayment = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!paymentBill) return;
+
+    const amount = Number(paymentAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      alert('Please enter a valid payment amount.');
+      return;
     }
+    if (amount > paymentBill.pendingBalance) {
+      alert(`Payment amount cannot exceed the pending balance of ${formatINR(paymentBill.pendingBalance)}.`);
+      return;
+    }
+
+    const payment: Payment = {
+      id: `pay-${Date.now()}`,
+      receiptNumber: '',
+      borewellId: paymentBill.borewellId,
+      borewellCode: paymentBill.borewellCode,
+      billId: paymentBill.id,
+      billNumber: paymentBill.billNumber,
+      customerId: paymentBill.customerId,
+      customerName: paymentBill.customerName,
+      paymentDate,
+      amount,
+      paymentMethod,
+      referenceNumber: paymentReference.trim(),
+      remarks: paymentRemarks.trim(),
+      recordedBy: currentUser.name,
+      createdDate: new Date().toISOString().split('T')[0],
+    };
+
+    repository.savePayment(payment, currentUser.name);
+    refreshBills();
+    closePaymentModal();
   };
 
   const handleSaveManagerEdit = (bill: Bill) => {
@@ -250,7 +296,6 @@ export const BillsList: React.FC<BillsListProps> = ({
                 </tr>
               ) : (
                 filteredBills.map(bill => {
-                  const isEditingPaid = editingPaidBillId === bill.id;
                   const isEditingManager = editingManagerBillId === bill.id;
                   return (
                     <tr key={bill.id} className="hover:bg-slate-50/70 transition-colors">
@@ -314,51 +359,27 @@ export const BillsList: React.FC<BillsListProps> = ({
                         {formatINR(bill.grandTotal)}
                       </td>
                       <td className="p-3.5 text-right">
-                        {isEditingPaid ? (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <input
-                              type="number"
-                              min={0}
-                              step="1"
-                              value={paidDraft}
-                              onChange={(e) => setPaidDraft(Number(e.target.value) || 0)}
-                              className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-right font-mono font-bold text-emerald-700 text-[11px] focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            />
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span className="font-mono font-bold text-emerald-600">
+                            {formatINR(bill.amountReceived)}
+                          </span>
+                          {canRecordPayments && (
                             <button
-                              onClick={() => handleSavePaidEdit(bill)}
-                              className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
-                              title="Save paid amount"
+                              onClick={() => openPaymentModal(bill)}
+                              className="p-1 text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors"
+                              title="Record payment"
                             >
-                              <Check className="w-4 h-4" />
+                              <CircleDollarSign className="w-4 h-4" />
                             </button>
-                            <button
-                              onClick={() => {
-                                setEditingPaidBillId(null);
-                                setPaidDraft(0);
-                              }}
-                              className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors"
-                              title="Cancel"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <span className="font-mono font-bold text-emerald-600">
-                              {formatINR(bill.amountReceived)}
-                            </span>
-                            <button
-                              onClick={() => {
-                                setEditingPaidBillId(bill.id);
-                                setPaidDraft(bill.amountReceived);
-                              }}
-                              className="p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 rounded-lg transition-colors"
-                              title="Edit paid amount"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
+                          )}
+                          <button
+                            onClick={() => setHistoryBill(bill)}
+                            className="p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 rounded-lg transition-colors"
+                            title="View payment history"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                       <td className="p-3.5 text-right font-mono font-bold text-amber-600">
                         {formatINR(bill.pendingBalance)}
@@ -381,6 +402,13 @@ export const BillsList: React.FC<BillsListProps> = ({
                           >
                             <Printer className="w-3.5 h-3.5" /> Print / 4×6
                           </button>
+                          <button
+                            onClick={() => setHistoryBill(bill)}
+                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                            title="Bill and payment history"
+                          >
+                            <History className="w-4 h-4" />
+                          </button>
                           {canDelete && (
                             <button
                               onClick={() => handleDelete(bill)}
@@ -401,6 +429,135 @@ export const BillsList: React.FC<BillsListProps> = ({
         </div>
       </div>
       </>}
+
+      {historyBill && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl p-6">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <History className="w-5 h-5 text-blue-600" />
+                  History — {historyBill.billNumber}
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  {historyBill.customerName} • {historyBill.drillingLocation}
+                </p>
+              </div>
+              <button onClick={() => setHistoryBill(null)} className="p-1 text-slate-400 hover:text-slate-800" aria-label="Close history">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="max-h-[65vh] overflow-y-auto space-y-6">
+              <section>
+                <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-700">Payment History</h3>
+                {repository.getPayments()
+                  .filter(payment => payment.billId === historyBill.id)
+                  .sort((a, b) => b.paymentDate.localeCompare(a.paymentDate)).length === 0 ? (
+                  <p className="py-4 text-center text-xs text-slate-500">No payments recorded for this bill.</p>
+                ) : (
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="text-slate-600 border-b border-slate-200">
+                        <th className="py-2">Date</th>
+                        <th className="py-2">Receipt</th>
+                        <th className="py-2">Method</th>
+                        <th className="py-2 text-right">Amount Paid</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {repository.getPayments()
+                        .filter(payment => payment.billId === historyBill.id)
+                        .sort((a, b) => b.paymentDate.localeCompare(a.paymentDate))
+                        .map(payment => (
+                          <tr key={payment.id}>
+                            <td className="py-2.5">{payment.paymentDate}</td>
+                            <td className="py-2.5 font-mono">{payment.receiptNumber}</td>
+                            <td className="py-2.5">{payment.paymentMethod}</td>
+                            <td className="py-2.5 text-right font-mono font-bold text-emerald-700">
+                              {formatINR(payment.amount)}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+
+              <section>
+                <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-700">Bill History</h3>
+                {(historyBill.revisions || []).length === 0 ? (
+                  <p className="py-4 text-center text-xs text-slate-500">No bill revisions recorded.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {[...(historyBill.revisions || [])].reverse().map(revision => (
+                      <div key={`${revision.version}-${revision.date}`} className="rounded-lg border border-slate-200 px-3 py-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-bold text-slate-800">Version {revision.version}</span>
+                          <span className="text-slate-500">{revision.date}</span>
+                        </div>
+                        <p className="text-slate-600 mt-1">{revision.summary}</p>
+                        <p className="text-[11px] text-slate-400 mt-1">By {revision.changedBy}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {paymentBill && (
+        <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <CircleDollarSign className="w-5 h-5 text-emerald-600" />
+                Record Payment — {paymentBill.billNumber}
+              </h2>
+              <button onClick={closePaymentModal} className="p-1 text-slate-400 hover:text-slate-800" aria-label="Close payment form">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleRecordPayment} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 uppercase mb-1">Payment Date *</label>
+                <input type="date" required value={paymentDate} onChange={e => setPaymentDate(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 uppercase mb-1">Amount Paid (₹) *</label>
+                <input type="number" required min="0.01" max={paymentBill.pendingBalance || undefined} step="0.01" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5" />
+                <p className="text-[11px] text-amber-700 mt-1">Pending balance: {formatINR(paymentBill.pendingBalance)}</p>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 uppercase mb-1">Payment Method *</label>
+                <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value as PaymentMethod)} className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5">
+                  <option value="Cash">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="Cheque">Cheque</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 uppercase mb-1">Reference Number</label>
+                <input value={paymentReference} onChange={e => setPaymentReference(e.target.value)} placeholder="UPI / cheque / transaction reference" className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 uppercase mb-1">Remarks</label>
+                <input value={paymentRemarks} onChange={e => setPaymentRemarks(e.target.value)} placeholder="Optional payment note" className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5" />
+              </div>
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-3">
+                <button type="button" onClick={closePaymentModal} className="px-4 py-2 text-slate-600 font-semibold">Cancel</button>
+                <button type="submit" className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-xl shadow">
+                  Save Payment
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
