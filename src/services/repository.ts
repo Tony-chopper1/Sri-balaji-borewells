@@ -536,12 +536,14 @@ class RepositoryService {
         id: purchase.id,
         date: purchase.date,
         quantityLitres: Number(purchase.quantityLitres) || 0,
+        ratePerLitre: Number(purchase.ratePerLitre) || 0,
       })) || (
         bunk.petrolQuantityLitres !== undefined
           ? [{
               id: `purchase-${bunk.id}`,
               date: bunk.createdDate,
               quantityLitres: Number(bunk.petrolQuantityLitres) || 0,
+              ratePerLitre: 0,
             }]
           : []
       ),

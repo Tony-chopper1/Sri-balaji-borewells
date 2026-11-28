@@ -246,6 +246,7 @@ export interface PetrolBunkPurchase {
   id: string;
   date: string;
   quantityLitres: number;
+  ratePerLitre: number;
 }
 
 export interface PetrolBunkPayment {

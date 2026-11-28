@@ -9,6 +9,7 @@ const emptyBunkForm = { name: '', address: '' };
 const emptyPurchaseForm = {
   date: new Date().toISOString().split('T')[0],
   quantityLitres: '',
+  ratePerLitre: '',
 };
 const emptyPaymentForm = {
   date: new Date().toISOString().split('T')[0],
@@ -95,6 +96,7 @@ export const PetrolBunksManager: React.FC = () => {
     setPurchaseForm({
       date: purchase.date,
       quantityLitres: String(purchase.quantityLitres),
+      ratePerLitre: String(purchase.ratePerLitre || ''),
     });
     setIsPurchaseModalOpen(true);
   };
@@ -121,14 +123,19 @@ export const PetrolBunksManager: React.FC = () => {
 
   const handleSavePurchase = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedBunk || !purchaseForm.date || !purchaseForm.quantityLitres) {
-      alert('Please enter the date and petrol quantity.');
+    if (!selectedBunk || !purchaseForm.date || !purchaseForm.quantityLitres || !purchaseForm.ratePerLitre) {
+      alert('Please enter the date, petrol quantity, and cost per litre.');
       return;
     }
 
     const quantityLitres = Number(purchaseForm.quantityLitres);
+    const ratePerLitre = Number(purchaseForm.ratePerLitre);
     if (!Number.isFinite(quantityLitres) || quantityLitres < 0) {
       alert('Petrol quantity must be a valid non-negative number.');
+      return;
+    }
+    if (!Number.isFinite(ratePerLitre) || ratePerLitre <= 0) {
+      alert('Cost per litre must be greater than zero.');
       return;
     }
 
@@ -136,6 +143,7 @@ export const PetrolBunksManager: React.FC = () => {
       id: editingPurchase?.id || `purchase-${Date.now()}`,
       date: purchaseForm.date,
       quantityLitres,
+      ratePerLitre,
     };
     const purchases = editingPurchase
       ? selectedBunk.purchases.map(item => item.id === editingPurchase.id ? purchase : item)
@@ -229,6 +237,9 @@ export const PetrolBunksManager: React.FC = () => {
 
   const totalQuantity = (bunk: PetrolBunkRecord) =>
     bunk.purchases.reduce((total, purchase) => total + purchase.quantityLitres, 0);
+  const totalPurchaseCost = (bunk: PetrolBunkRecord) =>
+    bunk.purchases.reduce((total, purchase) =>
+      total + (purchase.quantityLitres * (purchase.ratePerLitre || 0)), 0);
   const totalPaid = (bunk: PetrolBunkRecord) =>
     bunk.payments.reduce((total, payment) => total + payment.amount, 0);
 
@@ -276,6 +287,7 @@ export const PetrolBunksManager: React.FC = () => {
                   <th className="p-3.5">Address</th>
                   <th className="p-3.5">Dates</th>
                   <th className="p-3.5 text-right">Petrol Quantity</th>
+                  <th className="p-3.5 text-right">Amount to Pay</th>
                   <th className="p-3.5 text-right">Amount Paid</th>
                   <th className="p-3.5 text-right">Actions</th>
                 </tr>
@@ -297,6 +309,7 @@ export const PetrolBunksManager: React.FC = () => {
                     </td>
                     <td className="p-3.5 whitespace-nowrap text-slate-700">{dateRange(bunk)}</td>
                     <td className="p-3.5 text-right font-mono text-slate-700">{totalQuantity(bunk).toLocaleString()} L</td>
+                    <td className="p-3.5 text-right font-mono font-bold text-amber-700">{formatINR(totalPurchaseCost(bunk))}</td>
                     <td className="p-3.5 text-right font-mono font-bold text-emerald-700">{formatINR(totalPaid(bunk))}</td>
                     <td className="p-3.5 text-right whitespace-nowrap">
                       <button
@@ -345,6 +358,9 @@ export const PetrolBunksManager: React.FC = () => {
                   <td colSpan={3} className="p-3.5">Total active bunks: {filteredBunks.length}</td>
                   <td className="p-3.5 text-right">
                     Total consumed: {filteredBunks.reduce((sum, bunk) => sum + totalQuantity(bunk), 0).toLocaleString()} L
+                  </td>
+                  <td className="p-3.5 text-right text-amber-700">
+                    To pay: {formatINR(filteredBunks.reduce((sum, bunk) => sum + totalPurchaseCost(bunk), 0))}
                   </td>
                   <td className="p-3.5 text-right text-emerald-700">
                     Paid: {formatINR(filteredBunks.reduce((sum, bunk) => sum + totalPaid(bunk), 0))}
@@ -441,6 +457,8 @@ export const PetrolBunksManager: React.FC = () => {
                     <tr className="text-slate-600 border-b border-slate-200">
                       <th className="py-2">Date</th>
                       <th className="py-2 text-right">Quantity</th>
+                      <th className="py-2 text-right">Cost / Litre</th>
+                      <th className="py-2 text-right">Amount to Pay</th>
                       <th className="py-2 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -449,6 +467,10 @@ export const PetrolBunksManager: React.FC = () => {
                       <tr key={purchase.id}>
                         <td className="py-2.5">{formatDate(purchase.date)}</td>
                         <td className="py-2.5 text-right font-mono">{purchase.quantityLitres.toLocaleString()} L</td>
+                        <td className="py-2.5 text-right font-mono">{formatINR(purchase.ratePerLitre || 0)}</td>
+                        <td className="py-2.5 text-right font-mono font-semibold text-amber-700">
+                          {formatINR(purchase.quantityLitres * (purchase.ratePerLitre || 0))}
+                        </td>
                         <td className="py-2.5 text-right whitespace-nowrap">
                           <button
                             onClick={() => openEditPurchaseModal(selectedBunk, purchase)}
@@ -553,6 +575,27 @@ export const PetrolBunksManager: React.FC = () => {
                   onChange={event => setPurchaseForm({ ...purchaseForm, quantityLitres: event.target.value })}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-slate-900"
                 />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 uppercase mb-1">Cost per Litre (₹) *</label>
+                <input
+                  type="number"
+                  required
+                  min="0.01"
+                  step="0.01"
+                  value={purchaseForm.ratePerLitre}
+                  onChange={event => setPurchaseForm({ ...purchaseForm, ratePerLitre: event.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-slate-900"
+                />
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-center justify-between">
+                <span className="font-bold text-amber-900">Amount to Pay</span>
+                <span className="text-lg font-bold text-amber-800">
+                  {formatINR(
+                    (Number(purchaseForm.quantityLitres) || 0) *
+                    (Number(purchaseForm.ratePerLitre) || 0)
+                  )}
+                </span>
               </div>
               <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-3">
                 <button type="button" onClick={closePurchaseModal} className="px-4 py-2 text-slate-600 hover:text-slate-900 font-semibold">
